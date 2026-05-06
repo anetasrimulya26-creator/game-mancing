@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro Fishing Simulator - GitHub Edition</title>
+    <style>
+        /* CSS: Tampilan Game */
+        :root {
+            --water: #2980b9;
+            --sky: #87CEEB;
+            --sand: #f1c40f;
+            --dark: #2c3e50;
+        }
+
+        body {
+            background-color: var(--dark);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            font-family: 'Courier New', Courier, monospace;
+            color: white;
+            overflow: hidden;
+        }
+
+        .game-card {
+            background: #34495e;
+            padding: 20px;
+            border-radius: 20px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+            text-align: center;
+            border: 4px solid #95a5a6;
+        }
+
+        .stats {
+            display: flex;
+            justify-content: space-around;
+            margin-bottom: 10px;
+            font-weight: bold;
+            font-size: 1.2rem;
+            color: #f1c40f;
+        }
+
+        canvas {
+            background: var(--sky);
+            border-radius: 10px;
+            border: 3px solid #2c3e50;
+            display: block;
+        }
+
+        .ui-panel {
+            margin-top: 20px;
+        }
+
+        #msg {
+            height: 30px;
+            margin-bottom: 10px;
+            color: #ecf0f1;
+            font-style: italic;
+        }
+
+        button {
+            padding: 15px 40px;
+            font-size: 20px;
+            font-weight: bold;
+            cursor: pointer;
+            background: #e67e22;
+            color: white;
+            border: none;
+            border-bottom: 5px solid #d35400;
+            border-radius: 10px;
+            transition: 0.1s;
+            width: 100%;
+        }
+
+        button:active {
+            margin-top: 3px;
+            border-bottom: 2px solid #d35400;
+        }
+
+        button:disabled {
+            background: #7f8c8d;
+            border-bottom-color: #95a5a6;
+            cursor: not-allowed;
+        }
+
+        .inventory-log {
+            margin-top: 15px;
+            font-size: 0.9rem;
+            color: #bdc3c7;
+            max-height: 50px;
+            overflow-y: hidden;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-card">
+        <div class="stats">
+            <span>Score: <span id="score">0</span></span>
+            <span>Fish: <span id="count">0</span></span>
+        </div>
+
+        <canvas id="fishingGame"></canvas>
+
+        <div class="ui-panel">
+            <div id="msg">Tekan SPASI atau Klik Tombol untuk memancing!</div>
+            <button id="mainBtn">LEMPAR KAIL</button>
+            <div class="inventory-log" id="log">Siap Memancing...</div>
+        </div>
+    </div>
+
+    <script>
+        // JAVASCRIPT: Logika Game
+        const canvas = document.getElementById('fishingGame');
+        const ctx = canvas.getContext('2d');
+        const mainBtn = document.getElementById('mainBtn');
+        const msg = document.getElementById('msg');
+        const log = document.getElementById('log');
+        
+        canvas.width = 500;
+        canvas.height = 300;
+
+        // Variables
+        let state = 'IDLE'; // IDLE, WAITING, HOOKED
+        let score = 0;
+        let count = 0;
+        let barPos = 0;
+        let barDir = 1;
+        let targetX = 150;
+        let targetW = 60;
+        let waitTime = 0;
+
+        const fishes = [
+            {n: "Ikan Nila", p: 10}, 
+            {n: "Ikan Mas", p: 20}, 
+            {n: "Ikan Lele", p: 15}, 
+            {n: "Ikan Gurame", p: 30},
+            {n: "Sepatu Boot Karatan", p: 1}
+        ];
+
+        function draw() {
+            // Langit & Air
+            ctx.fillStyle = '#87CEEB';
+            ctx.fillRect(0, 0, canvas.width, 180);
+            ctx.fillStyle = '#2980b9';
+            ctx.fillRect(0, 180, canvas.width, 120);
+
+            // Dermaga
+            ctx.fillStyle = '#7e5a3c';
+            ctx.fillRect(0, 170, 80, 20);
+
+            // Orang (Stickman sederhana)
+            ctx.strokeStyle = '#2c3e50';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(50, 140, 8, 0, Math.PI*2); // Kepala
+            ctx.moveTo(50, 148); ctx.lineTo(50, 170); // Badan
+            ctx.moveTo(50, 155); ctx.lineTo(75, 150); // Tangan pegang joran
+            ctx.stroke();
+
+            // Joran & Tali
+            ctx.strokeStyle = '#34495e';
+            ctx.beginPath();
+            ctx.moveTo(75, 150);
+            if (state === 'IDLE') {
+                ctx.lineTo(100, 120);
+            } else {
+                ctx.lineTo(300, 100); // Joran melengkung
+                ctx.strokeStyle = 'white';
+                ctx.lineWidth = 1;
+                ctx.lineTo(350, 220); // Tali ke air
+            }
+            ctx.stroke();
+
+            // Pelampung (Bila sedang memancing)
+            if (state === 'WAITING' || state === 'HOOKED') {
+                ctx.fillStyle = 'red';
+                let bob = (state === 'HOOKED') ? Math.sin(Date.now()/50)*5 : 0;
+                ctx.beginPath();
+                ctx.arc(350, 220 + bob, 6, 0, Math.PI*2);
+                ctx.fill();
+            }
+
+            // UI Mini-game saat HOOKED
+            if (state === 'HOOKED') {
+                // Background bar
+                ctx.fillStyle = 'rgba(0,0,0,0.6)';
+                ctx.fillRect(100, 50, 300, 40);
+                // Target Area (Hijau)
+                ctx.fillStyle = '#2ecc71';
+                ctx.fillRect(100 + targetX, 50, targetW, 40);
+                // Indikator Bergerak
+                ctx.fillStyle = 'white';
+                ctx.fillRect(100 + barPos, 45, 6, 50);
+
+                // Gerakan Bar
+                barPos += 5 * barDir;
+                if (barPos > 294 || barPos < 0) barDir *= -1;
+            }
+
+            requestAnimationFrame(draw);
+        }
+
+        function handleInteraction() {
+            if (state === 'IDLE') {
+                startFishing();
+            } else if (state === 'HOOKED') {
+                catchFish();
+            }
+        }
+
+        function startFishing() {
+            state = 'WAITING';
+            mainBtn.innerText = "...MENUNGGU...";
+            mainBtn.disabled = true;
+            msg.innerText = "Sabar... ikan sedang melihat umpanmu.";
+            
+            let delay = Math.random() * 3000 + 1500;
+            waitTime = setTimeout(() => {
+                state = 'HOOKED';
+                mainBtn.disabled = false;
+                mainBtn.innerText = "TARIK SEKARANG!";
+                msg.innerText = "IKAN MAKAN UMPAN! KLIK!";
+                targetX = Math.random() * 240;
+            }, delay);
+        }
+
+        function catchFish() {
+            if (barPos >= targetX && barPos <= (targetX + targetW)) {
+                let fish = fishes[Math.floor(Math.random() * fishes.length)];
+                score += fish.p;
+                count++;
+                msg.innerText = `MANTAP! Dapat ${fish.n}! (+${fish.p})`;
+                log.innerText = `Terakhir dapat: ${fish.n}`;
+            } else {
+                msg.innerText = "YAHH! Ikannya lepas...";
+                log.innerText = "Ikan berhasil kabur.";
+            }
+            reset();
+        }
+
+        function reset() {
+            state = 'IDLE';
+            mainBtn.innerText = "LEMPAR KAIL";
+            mainBtn.disabled = false;
+            document.getElementById('score').innerText = score;
+            document.getElementById('count').innerText = count;
+            clearTimeout(waitTime);
+            barPos = 0;
+        }
+
+        // Listeners
+        mainBtn.addEventListener('click', handleInteraction);
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') handleInteraction();
+        });
+
+        draw();
+    </script>
+</body>
+</html>
